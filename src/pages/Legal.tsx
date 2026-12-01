@@ -23,7 +23,7 @@ const LegalPage = ({ title, description, children }: LegalPageProps) => {
         </h1>
 
         <p className="max-w-2xl text-[17px] leading-relaxed text-slate-600 font-medium">
-          {description}
+          {description} 
         </p>
       </header>
 

@@ -17,12 +17,12 @@ export const canonicalUrl = (path: string) => `${COMPANY.siteUrl}${path === '/' 
 
 export const publicRoutes: Record<string, SeoConfig> = {
   '/': {
-    title: 'AI Productivity Courses | FutureWorkAcademy',
+    title: 'AI Productivity Courses in English & German | FutureWorkAcademy',
     description:
-      'Video courses and live classes in AI productivity, remote work, freelancing, and online business. Start learning today.',
+      'Explore AI productivity, time management, remote work, freelancing and online business courses in English & German, along with live classes.',
     path: '/',
     ogImageAlt:
-      'Learn AI and productivity skills with FutureWorkAcademy video courses and live classes. Start learning today.',
+      'FutureWorkAcademy – AI Productivity Courses in English & German with Live Classes',
   },
   '/pricing': {
     title: 'Course Membership Pricing | FutureWorkAcademy',
