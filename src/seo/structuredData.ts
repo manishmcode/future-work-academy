@@ -9,42 +9,8 @@ const IDS = {
   learningService: `${SITE}/#learning-service`,
 } as const;
 
-const featuredCourses = [
-  {
-    name: 'AI for Productivity Video Upgrade',
-    description:
-      'Practical ways to apply AI to everyday tasks, content creation, planning, and workflow improvement.',
-  },
-  {
-    name: 'Simple Productivity Video Course',
-    description:
-      'Practical approaches for productive habits, distraction management, daily planning, and better time use.',
-  },
-  {
-    name: 'Work From Home Productivity Video Upgrade',
-    description:
-      'Strategies for creating a productive home office, building routines, staying focused, and managing remote work.',
-  },
-  {
-    name: 'How To Start a Freelance Business Video Upgrade',
-    description:
-      'Freelancing fundamentals including niche selection, portfolio building, client discovery, and freelance opportunities.',
-  },
-  {
-    name: 'Solopreneur Success Video Upgrade',
-    description:
-      'Ideas for time management, motivation, professional connections, and building a one-person business.',
-  },
-  {
-    name: 'Virtual Summit Secrets Video Upgrade',
-    description:
-      'Virtual summit planning essentials including speakers, promotion, audience engagement, and monetization.',
-  },
-];
-
-/** Full Organization node (nested under WebPage only — never a separate top-level entity). */
 const organization = () => ({
-  '@type': 'EducationalOrganization',
+  '@type': 'Organization',
   '@id': IDS.organization,
   name: COMPANY.brandName,
   legalName: COMPANY.name,
@@ -54,8 +20,6 @@ const organization = () => ({
     '@id': IDS.logo,
     url: COMPANY.logoUrl,
     contentUrl: COMPANY.logoUrl,
-    width: 1408,
-    height: 320,
   },
   email: COMPANY.supportEmail,
   address: {
@@ -73,42 +37,24 @@ const organization = () => ({
   },
 });
 
-const learningServiceAbout = () => ({
-  '@type': 'Service',
-  '@id': IDS.learningService,
-  name: `${COMPANY.brandName} Practical Online Learning`,
-  serviceType: 'Video courses and instructor-led online classes',
-  description:
-    'Video learning resources and guided online classes focused on AI productivity, personal productivity, remote work, freelancing, and online business development.',
-  audience: {
-    '@type': 'Audience',
-    audienceType: 'Professionals, remote workers, freelancers, solopreneurs, and online business learners',
-  },
-  areaServed: 'Worldwide',
-  provider: { '@id': IDS.organization },
+const website = () => ({
+  '@type': 'WebSite',
+  '@id': IDS.website,
+  url: `${SITE}/`,
+  name: COMPANY.brandName,
+  inLanguage: ['en', 'de'],
+  publisher: organization(),
 });
 
-const featuredCourseList = () => ({
-  '@type': 'ItemList',
-  '@id': `${SITE}/#featured-courses`,
-  name: `${COMPANY.brandName} Featured Courses`,
-  itemListElement: featuredCourses.map((course, index) => ({
-    '@type': 'ListItem',
-    position: index + 1,
-    item: {
-      '@type': 'Course',
-      '@id': `${SITE}/#course-${index + 1}`,
-      name: course.name,
-      description: course.description,
-      provider: { '@id': IDS.organization },
-      offers: {
-        '@type': 'Offer',
-        url: `${SITE}/pricing/`,
-        category: 'Membership',
-        availability: 'https://schema.org/InStock',
-      },
-    },
-  })),
+const learningService = () => ({
+  '@type': 'Service',
+  '@id': IDS.learningService,
+  name: `${COMPANY.brandName} Online Learning`,
+  serviceType: 'Online education and productivity training',
+  description:
+    'An online learning service offering courses in English & German covering AI productivity, time management, personal productivity, remote work, freelancing, and online business, along with scheduled live classes.',
+  provider: { '@id': IDS.organization },
+  url: `${SITE}/`,
 });
 
 const pricingOffer = (
@@ -209,34 +155,22 @@ type PageSchemaInput = {
 };
 
 /**
- * Single root WebPage JSON-LD object. Organization, WebSite, Service, offers, etc. are nested
- * under WebPage so validators show one detected item, not multiple top-level tabs.
+ * Single root WebPage JSON-LD object. WebSite, Organization and Service are nested under WebPage
+ * so validators show one detected item, not multiple top-level entities.
  */
 export const buildStructuredData = ({ path, title, description, breadcrumbName }: PageSchemaInput) => {
-  const org = organization();
-
-  const pageId = (() => {
-    if (path === '/') return `${SITE}/#webpage`;
-    return `${SITE}${path}/#webpage`;
-  })();
-
   const pageUrl = path === '/' ? `${SITE}/` : `${SITE}${path}/`;
 
   const page: Record<string, unknown> = {
     '@context': 'https://schema.org',
     '@type': 'WebPage',
-    '@id': pageId,
+    '@id': `${pageUrl}#webpage`,
     url: pageUrl,
     name: title,
     description,
-    isPartOf: {
-      '@type': 'WebSite',
-      '@id': IDS.website,
-      url: `${SITE}/`,
-      name: COMPANY.brandName,
-      publisher: org,
-    },
-    publisher: org,
+    inLanguage: 'en',
+    isPartOf: website(),
+    publisher: { '@id': IDS.organization },
   };
 
   if (path !== '/' && breadcrumbName) {
@@ -245,27 +179,22 @@ export const buildStructuredData = ({ path, title, description, breadcrumbName }
 
   switch (path) {
     case '/':
-      page.about = learningServiceAbout();
-      page.mainEntity = featuredCourseList();
-      break;
     case '/unsubscribe':
     case '/signup':
-      page.about = learningServiceAbout();
+      page.about = learningService();
       break;
     case '/pricing':
-      page.about = learningServiceAbout();
+      page.about = learningService();
       page.mainEntity = pricingMainEntity();
       break;
     case '/terms-conditions':
     case '/privacy-policy':
     case '/imprint':
       page.about = { '@id': IDS.organization };
-      break;    default:
+      break;
+    default:
       break;
   }
 
   return page;
 };
-
-/** @deprecated Alias for imports; returns nested WebPage root (not @graph). */
-export const buildStructuredDataGraph = buildStructuredData;
