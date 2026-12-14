@@ -286,7 +286,7 @@ export const Account = () => {
                 <tbody>{dashboard.payments.map((payment) => <tr key={payment.payment_id} className="border-b border-slate-100 last:border-b-0">
                   <td className="px-5 py-6 font-mono text-[10px] text-slate-500 break-all">{payment.payment_id}</td>
                   <td className="px-5 py-6 text-xs font-bold text-slate-900 whitespace-nowrap">{formatDate(payment.date)}</td>
-                  <td className="px-5 py-6"><span className={`inline-flex rounded-full px-3 py-1 text-[10px] font-black uppercase ${payment.status.toLowerCase() === 'active' || payment.status.toLowerCase() === 'paid' ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-500'}`}>{payment.status}</span></td>
+                  <td className="px-5 py-6"><span className={`inline-flex rounded-full px-3 py-1 text-[10px] font-black uppercase ${payment.status.toLowerCase() === 'active' || payment.status.toLowerCase() === 'paid' ? 'bg-emerald-50 text-emerald-600' : getDisplayStatus(payment.status) === 'paused' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-500'}`}>{getDisplayStatus(payment.status)}</span></td>
                   <td className="px-5 py-6 text-right text-xs font-black text-slate-900 whitespace-nowrap">{formatMoney(payment.price, subscription?.currency)}</td>
                 </tr>)}</tbody>
               </table>
@@ -386,13 +386,18 @@ const PasswordInput = ({
   </div>
 );
 
+// A chargeback is stored as-is by the backend but shown to the member as "paused".
+const getDisplayStatus = (status: string) => (status.toLowerCase() === 'chargeback' ? 'paused' : status);
+
 const StatusBadge = ({ status }: { status: string }) => {
-  const normalizedStatus = status.toLowerCase();
+  const displayStatus = getDisplayStatus(status);
+  const normalizedStatus = displayStatus.toLowerCase();
   const isActive = ['active', 'paid', 'approved'].includes(normalizedStatus);
+  const isPaused = normalizedStatus === 'paused';
 
   return (
-    <span className={`inline-flex rounded-full px-3 py-1 text-[10px] font-black uppercase ${isActive ? 'bg-pink-50 text-pink-600 ring-1 ring-pink-200' : 'bg-slate-100 text-slate-500'}`}>
-      {status}
+    <span className={`inline-flex rounded-full px-3 py-1 text-[10px] font-black uppercase ${isActive ? 'bg-pink-50 text-pink-600 ring-1 ring-pink-200' : isPaused ? 'bg-amber-50 text-amber-700 ring-1 ring-amber-200' : 'bg-slate-100 text-slate-500'}`}>
+      {displayStatus}
     </span>
   );
 };
