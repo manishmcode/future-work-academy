@@ -6,6 +6,8 @@ import type { Plan } from '../components/pricing/PricingCards';
 import { Loader } from '../components/Loader';
 import { API_URLS } from '../api';
 import { COMPANY, companyEmailLink } from '../config/company';
+import { useAuth } from '../context/AuthContext';
+import { authenticatedFetch } from '../utils/authenticatedFetch';
 import {
   CHECKOUT_PATH,
   CHECKOUT_PLAN_STORAGE_KEY,
@@ -20,6 +22,7 @@ const inputClass =
 const labelClass = 'block text-[13px] font-bold text-slate-700 tracking-wide uppercase mb-2';
 
 export const Checkout = () => {
+  const { isLoggedIn, login } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -42,6 +45,13 @@ export const Checkout = () => {
   const [stateCode, setStateCode] = useState('');
   const [cityName, setCityName] = useState('');
   const [agreedToTerms, setAgreedToTerms] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [checkoutError, setCheckoutError] = useState('');
+  const [checkoutMessage, setCheckoutMessage] = useState('');
+  const [paymentComplete, setPaymentComplete] = useState(false);
+  const [pendingSessionToken, setPendingSessionToken] = useState(
+    () => sessionStorage.getItem('futureworkacademy_pending_payment_session') || '',
+  );
 
   useEffect(() => {
     if (!Number.isFinite(planId) || planId <= 0) {
@@ -95,8 +105,139 @@ export const Checkout = () => {
     setCityName('');
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isSubmitting || !selectedPlan) return;
+
+    const form = new FormData(e.currentTarget);
+    const value = (name: string) => String(form.get(name) || '').trim();
+    const iban = value('iban').replace(/\s+/g, '').toUpperCase();
+    const email = value('email').toLowerCase();
+    const firstName = value('first_name');
+    const lastName = value('last_name');
+    const password = value('password');
+    const phone = value('phone');
+    const address = value('address');
+    const postalCode = value('postal_code');
+
+    if (!pendingSessionToken) {
+      if (!countryCode || !cityName.trim() || !firstName || !lastName || !email || !address || !postalCode || !phone) {
+        setCheckoutError('Complete all required contact and billing fields.');
+        return;
+      }
+      if (!/^[A-Z0-9]{15,34}$/.test(iban)) {
+        setCheckoutError('Enter a valid IBAN.');
+        return;
+      }
+      if (!isLoggedIn && password.length < 6) {
+        setCheckoutError('Your password must contain at least 6 characters.');
+        return;
+      }
+      if (!agreedToTerms) {
+        setCheckoutError('Agree to the Terms & Conditions and Privacy Policy to continue.');
+        return;
+      }
+    }
+
+    setCheckoutError('');
+    setCheckoutMessage('');
+    setIsSubmitting(true);
+    try {
+      let token = localStorage.getItem('futureworkacademy_token') || '';
+      if (!token) {
+        const signupResponse = await fetch(API_URLS.auth.signup, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: `${firstName} ${lastName}`,
+            email,
+            password,
+            user_meta: {
+              phone,
+              address,
+              city: cityName.trim(),
+              postal_code: postalCode,
+              country: countryCode,
+            },
+          }),
+        });
+        const signupResult = await signupResponse.json();
+        if (!signupResponse.ok || !signupResult.success || !signupResult.data?.token) {
+          throw new Error(signupResult.message || 'Unable to create your account.');
+        }
+        token = signupResult.data.token;
+        login(token, signupResult.data.user);
+      }
+
+      const request = async (url: string, body: Record<string, unknown>) => {
+        const response = await authenticatedFetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error(result.message || 'Payment request failed.');
+        return result.data;
+      };
+
+      let sessionToken = pendingSessionToken;
+      if (!sessionToken) {
+        const session = await request(API_URLS.subscriptions.createPaymentSession, {
+          plan_id: selectedPlan.id,
+          plan_name: selectedPlan.name,
+          amount: Number(selectedPlan.price),
+          first_name: firstName,
+          last_name: lastName,
+          email,
+          country: countryCode,
+          address,
+          city: cityName.trim(),
+          postal_code: postalCode,
+          phone,
+        });
+        sessionToken = session.sessionToken;
+        if (!sessionToken) throw new Error('Payment provider did not create a payment session.');
+
+        const validation = await request(API_URLS.subscriptions.validateIban, {
+          session_token: sessionToken,
+          iban,
+        });
+        if (!validation.valid) throw new Error(validation.message || 'The payment provider could not validate this IBAN.');
+
+        const payment = await request(API_URLS.subscriptions.submitPayment, {
+          session_token: sessionToken,
+          iban,
+          iban_holder_name: `${firstName} ${lastName}`,
+        });
+        if (payment.subscriptionActive) {
+          sessionStorage.removeItem('futureworkacademy_pending_payment_session');
+          setPendingSessionToken('');
+          setPaymentComplete(true);
+          setCheckoutMessage('Your subscription is active. Redirecting to your account…');
+          window.setTimeout(() => navigate('/account/'), 10000);
+          return;
+        }
+        sessionStorage.setItem('futureworkacademy_pending_payment_session', sessionToken);
+        setPendingSessionToken(sessionToken);
+        setCheckoutMessage(payment.message || 'Your payment is processing. Select “Check payment status” to refresh it.');
+        return;
+      }
+
+      const payment = await request(API_URLS.subscriptions.verifyPayment, { session_token: sessionToken });
+      if (payment.subscriptionActive) {
+        sessionStorage.removeItem('futureworkacademy_pending_payment_session');
+        setPendingSessionToken('');
+        setPaymentComplete(true);
+        setCheckoutMessage('Your subscription is active. Redirecting to your account…');
+        window.setTimeout(() => navigate('/account/'), 10000);
+      } else {
+        setCheckoutMessage(payment.message || 'Your payment is still processing. Please check again shortly.');
+      }
+    } catch (error) {
+      setCheckoutError(error instanceof Error ? error.message : 'Unable to complete payment. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   if (isPlanLoading) {
@@ -155,11 +296,12 @@ export const Checkout = () => {
                   </label>
                   <input
                     id="checkout-email"
+                    name="email"
                     type="email"
                     autoComplete="email"
                     placeholder="you@example.com"
                     className={inputClass}
-                    required
+                    required={!pendingSessionToken}
                   />
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
@@ -168,12 +310,13 @@ export const Checkout = () => {
                       First name <span className="text-pink-600">*</span>
                     </label>
                     <input
-                      id="checkout-first-name"
+                    id="checkout-first-name"
+                    name="first_name"
                       type="text"
                       autoComplete="given-name"
                       placeholder="John"
                       className={inputClass}
-                      required
+                      required={!pendingSessionToken}
                     />
                   </div>
                   <div>
@@ -181,39 +324,42 @@ export const Checkout = () => {
                       Last name <span className="text-pink-600">*</span>
                     </label>
                     <input
-                      id="checkout-last-name"
+                    id="checkout-last-name"
+                    name="last_name"
                       type="text"
                       autoComplete="family-name"
                       placeholder="Doe"
                       className={inputClass}
-                      required
+                      required={!pendingSessionToken}
                     />
                   </div>
                 </div>
-                <div>
+                {!isLoggedIn && <div>
                   <label htmlFor="checkout-password" className={labelClass}>
                     Create a password <span className="text-pink-600">*</span>
                   </label>
                   <input
                     id="checkout-password"
+                    name="password"
                     type="password"
                     autoComplete="new-password"
                     placeholder="Choose a secure password"
                     className={inputClass}
-                    required
+                    required={!pendingSessionToken}
                   />
-                </div>
+                </div>}
                 <div>
                   <label htmlFor="checkout-phone" className={labelClass}>
                     Phone number <span className="text-pink-600">*</span>
                   </label>
                   <input
                     id="checkout-phone"
+                    name="phone"
                     type="tel"
                     autoComplete="tel"
                     placeholder="Your phone number"
                     className={inputClass}
-                    required
+                    required={!pendingSessionToken}
                   />
                 </div>
               </div>
@@ -228,11 +374,12 @@ export const Checkout = () => {
                   </label>
                   <input
                     id="checkout-street"
+                    name="address"
                     type="text"
                     autoComplete="street-address"
                     placeholder="Enter your street address"
                     className={inputClass}
-                    required
+                    required={!pendingSessionToken}
                   />
                 </div>
 
@@ -251,11 +398,12 @@ export const Checkout = () => {
                   </label>
                   <input
                     id="checkout-postcode"
+                    name="postal_code"
                     type="text"
                     autoComplete="postal-code"
                     placeholder="Enter your postcode"
                     className={inputClass}
-                    required
+                    required={!pendingSessionToken}
                   />
                 </div>
               </div>
@@ -284,11 +432,12 @@ export const Checkout = () => {
                   </label>
                   <input
                     id="checkout-iban"
+                    name="iban"
                     type="text"
                     autoComplete="off"
                     placeholder="Enter your IBAN"
                     className={`${inputClass} bg-white`}
-                    required
+                    required={!pendingSessionToken}
                   />
                 </div>
                 <p className="text-xs text-slate-500 font-medium mt-6 leading-relaxed">
@@ -303,7 +452,7 @@ export const Checkout = () => {
                   checked={agreedToTerms}
                   onChange={(e) => setAgreedToTerms(e.target.checked)}
                   className="mt-1 w-4 h-4 rounded border-slate-300 text-pink-600 focus:ring-pink-500"
-                  required
+                  required={!pendingSessionToken}
                 />
                 <span className="text-sm text-slate-600 font-medium leading-relaxed">
                   I confirm that I have read and agree to the{' '}
@@ -318,14 +467,14 @@ export const Checkout = () => {
                 </span>
               </label>
 
+              {checkoutError && <p role="alert" className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">{checkoutError}</p>}
+              {checkoutMessage && <p role="status" className={`mt-5 rounded-xl px-4 py-3 text-sm font-medium ${paymentComplete ? 'border border-emerald-200 bg-emerald-50 text-emerald-800' : 'border border-amber-200 bg-amber-50 text-amber-800'}`}>{checkoutMessage}</p>}
               <button
                 type="submit"
-                disabled
-                aria-disabled="true"
-                title="Checkout is not available yet"
-                className="mt-6 w-full h-14 rounded-2xl bg-slate-900 text-white text-[15px] font-bold transition-all shadow-lg shadow-slate-900/10 opacity-50 cursor-not-allowed"
+                disabled={isSubmitting || paymentComplete}
+                className="mt-6 w-full h-14 rounded-2xl bg-slate-900 text-white text-[15px] font-bold transition-all shadow-lg shadow-slate-900/10 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Complete secure order
+                {isSubmitting ? 'Processing…' : pendingSessionToken ? 'Check payment status' : 'Complete secure order'}
               </button>
 
               <div className="grid sm:grid-cols-2 gap-6 mt-8 pt-8 border-t border-slate-100">
