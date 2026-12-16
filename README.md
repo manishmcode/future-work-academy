@@ -25,7 +25,7 @@ Deploy these files under `public/` so schema URLs resolve:
 
 | File | URL |
 |------|-----|
-| Site logo | `public/images/logo.webp` -> `https://futureworkacademy.net/images/logo.webp` |
+| Site logo | `public/images/futureworkacademy-logo.webp` -> `https://futureworkacademy.net/images/futureworkacademy-logo.webp` |
 | Basic plan | `public/images/pricing/basic-plan.webp` |
 | Classic plan | `public/images/pricing/classic-plan.webp` |
 | Premium plan | `public/images/pricing/premium-plan.webp` |

@@ -1,6 +1,6 @@
 /**
  * Renders brand logos from public/favicon.svg + the "FutureWorkAcademy" wordmark (Inter Bold, as in the navbar):
- *   public/images/logo.webp       1200x630 card with the horizontal logo (icon + wordmark) centred on white,
+ *   public/images/futureworkacademy-logo.webp       1200x630 card with the horizontal logo (icon + wordmark) centred on white,
  *                                 used for schema.org Organization.logo and the Open Graph / Twitter image
  *   public/images/logo-icon.webp  512x512 icon only
  * Usage: npm run build:logo
@@ -66,7 +66,7 @@ const fitted = await sharp(horizontal)
   .toBuffer();
 const fittedMeta = await sharp(fitted).metadata();
 
-const logoOut = path.join(imagesDir, 'logo.webp');
+const logoOut = path.join(imagesDir, 'futureworkacademy-logo.webp');
 await sharp({ create: { width: CANVAS_WIDTH, height: CANVAS_HEIGHT, channels: 3, background: '#ffffff' } })
   .composite([
     {
